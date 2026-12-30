@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Libraries\RemPercobaan;
 use App\Models\ApplicationHistoryModel;
 use App\Models\ApplicationModel;
 use App\Models\InterviewModel;
@@ -37,6 +38,12 @@ class Track extends BaseController
                 ->with('error', 'Nomor lamaran atau email belum benar. Contoh nomor: WBL-2026-000123.');
         }
 
+        $rem = RemPercobaan::lacak($this->request->getIPAddress());
+        if (! $rem->boleh()) {
+            return redirect()->back()->withInput()
+                ->with('error', 'Terlalu banyak percobaan. Tunggu beberapa menit, lalu coba lagi.');
+        }
+
         $apps        = model(ApplicationModel::class);
         $application = $apps->findDetailed($id);
 
@@ -44,6 +51,8 @@ class Track extends BaseController
         usleep(300000);
 
         if (! $application || strtolower($application['email']) !== $email) {
+            $rem->catat();
+
             return redirect()->back()->withInput()
                 ->with('error', 'Data tidak ditemukan. Pastikan nomor lamaran dan email sama persis dengan yang Anda terima.');
         }

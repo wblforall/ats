@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Libraries\RemPercobaan;
 use App\Models\UserModel;
 
 /** Masuk & keluar aplikasi internal. */
@@ -17,15 +18,27 @@ class Auth extends BaseController
         $email    = trim((string) $this->request->getPost('email'));
         $password = (string) $this->request->getPost('password');
 
+        $rem = RemPercobaan::masuk($this->request->getIPAddress(), $email);
+        if (! $rem->boleh()) {
+            log_message('warning', 'Login ditahan: terlalu banyak percobaan dari {ip}', ['ip' => $this->request->getIPAddress()]);
+
+            return redirect()->back()->withInput()
+                ->with('error', 'Terlalu banyak percobaan. Tunggu beberapa menit, lalu coba lagi.');
+        }
+
         $users = model(UserModel::class);
         $user  = $users->findActiveByEmail($email);
 
         /* Pesan sengaja dibuat sama untuk email salah maupun sandi salah,
            supaya tidak bisa dipakai menebak email mana yang terdaftar. */
         if (! $user || ! password_verify($password, $user['password_hash'])) {
+            $rem->catat();
+
             return redirect()->back()->withInput()
                 ->with('error', 'Email atau kata sandi tidak cocok.');
         }
+
+        $rem->lupakan();
 
         $unitName = null;
         if ($user['unit_id']) {
@@ -71,7 +84,16 @@ class Auth extends BaseController
     public function sendReset()
     {
         $email = strtolower(trim((string) $this->request->getPost('email')));
-        $user  = model(\App\Models\UserModel::class)->findActiveByEmail($email);
+
+        /* Ditahan pun jawabannya tetap sama: pesan khusus di sini akan memberi
+           tahu bahwa email ini sering diminta. */
+        $rem   = RemPercobaan::lupaSandi($this->request->getIPAddress(), $email);
+        $boleh = $rem->boleh();
+        if ($boleh) {
+            $rem->catat();
+        }
+
+        $user = $boleh ? model(\App\Models\UserModel::class)->findActiveByEmail($email) : null;
 
         if ($user) {
             $token = model(\App\Models\PasswordResetModel::class)->issue((int) $user['id']);
