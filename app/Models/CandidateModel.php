@@ -99,11 +99,23 @@ class CandidateModel extends Model
         return (int) $existing['id'];
     }
 
-    /** Pencarian bebas untuk daftar kandidat & bank talenta. */
-    public function search(?string $q)
+    /**
+     * Pencarian bebas untuk daftar kandidat & bank talenta.
+     *
+     * $unitId null = HR pusat, melihat semua. HR sebuah unit hanya melihat orang
+     * yang pernah melamar ke unitnya, dan jumlah lamarannya pun hanya di sana.
+     */
+    public function search(?string $q, ?int $unitId = null)
     {
+        $unit = $unitId === null ? '' : ' AND j.unit_id = ' . $unitId;
+
         $builder = $this->select('candidates.*,
-                (SELECT COUNT(*) FROM applications a WHERE a.candidate_id = candidates.id AND a.deleted_at IS NULL) AS application_count');
+                (SELECT COUNT(*) FROM applications a JOIN jobs j ON j.id = a.job_id
+                  WHERE a.candidate_id = candidates.id AND a.deleted_at IS NULL' . $unit . ') AS application_count', false);
+
+        if ($unitId !== null) {
+            $builder->where(self::pernahMelamarKe($unitId), null, false);
+        }
 
         if ($q !== null && trim($q) !== '') {
             $q = trim($q);
@@ -117,5 +129,21 @@ class CandidateModel extends Model
         }
 
         return $builder;
+    }
+
+    /** Kandidat menurut id, hanya bila boleh dilihat oleh HR unit itu. */
+    public function findVisible(int $id, ?int $unitId): ?array
+    {
+        if ($unitId !== null) {
+            $this->where(self::pernahMelamarKe($unitId), null, false);
+        }
+
+        return $this->where('candidates.id', $id)->first();
+    }
+
+    private static function pernahMelamarKe(int $unitId): string
+    {
+        return 'EXISTS (SELECT 1 FROM applications au JOIN jobs ju ON ju.id = au.job_id
+            WHERE au.candidate_id = candidates.id AND au.deleted_at IS NULL AND ju.unit_id = ' . $unitId . ')';
     }
 }

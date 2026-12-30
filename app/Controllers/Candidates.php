@@ -8,6 +8,9 @@ use App\Models\CandidateModel;
 /**
  * Bank talenta: seluruh orang yang pernah melamar, lintas lowongan. Berguna
  * mencari kembali kandidat lama saat ada lowongan baru yang cocok.
+ *
+ * HR sebuah unit hanya melihat orang yang pernah melamar ke unitnya; HR pusat
+ * (tanpa unit) melihat semua.
  */
 class Candidates extends BaseController
 {
@@ -18,7 +21,7 @@ class Candidates extends BaseController
         return $this->render('candidates/index', [
             'title'      => 'Kandidat',
             'active'     => 'candidates',
-            'candidates' => model(CandidateModel::class)->search($q)
+            'candidates' => model(CandidateModel::class)->search($q, $this->scopeUnitId())
                 ->orderBy('candidates.full_name', 'ASC')->findAll(200),
             'q'          => $q,
         ]);
@@ -26,7 +29,7 @@ class Candidates extends BaseController
 
     public function show(int $id)
     {
-        $candidate = model(CandidateModel::class)->find($id);
+        $candidate = model(CandidateModel::class)->findVisible($id, $this->scopeUnitId());
         if (! $candidate) {
             return redirect()->to(site_url('kandidat'))->with('error', 'Kandidat tidak ditemukan.');
         }
@@ -50,7 +53,7 @@ class Candidates extends BaseController
             return redirect()->back()->with('error', 'Hanya Admin HRD yang boleh mengubah daftar hitam.');
         }
 
-        $candidate = model(CandidateModel::class)->find($id);
+        $candidate = model(CandidateModel::class)->findVisible($id, $this->scopeUnitId());
         if (! $candidate) {
             return redirect()->to(site_url('kandidat'))->with('error', 'Kandidat tidak ditemukan.');
         }

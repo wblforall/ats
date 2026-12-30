@@ -38,7 +38,7 @@ class Search extends BaseController
                     ->groupStart()->like('jobs.title', $q)->orLike('jobs.code', $q)->groupEnd()
                     ->orderBy('jobs.created_at', 'DESC')->findAll(20);
 
-                $kandidat = model(CandidateModel::class)->search($q)
+                $kandidat = model(CandidateModel::class)->search($q, $unitId)
                     ->orderBy('candidates.full_name', 'ASC')->findAll(20);
             }
         }
