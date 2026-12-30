@@ -45,6 +45,17 @@ class Pipeline extends BaseController
         foreach ($stages as $stage) {
             $byStage[$stage['id']] = [];
         }
+
+        /* Tahap yang sudah dinonaktifkan tetap tampil selama masih ada
+           pelamarnya; kalau tidak, mereka hilang dari papan tanpa jejak. */
+        foreach (array_diff(array_unique(array_column($rows, 'stage_id')), array_keys($byStage)) as $stageId) {
+            $lama = model(StageModel::class)->find((int) $stageId);
+            if ($lama) {
+                $lama['name'] .= ' (nonaktif)';
+                $stages[]      = $lama;
+            }
+        }
+
         foreach ($rows as $row) {
             $byStage[$row['stage_id']][] = $row;
         }

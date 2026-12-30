@@ -72,6 +72,12 @@ class Stages extends BaseController
             $data['kind'] = 'open';
         }
 
+        /* Tanpa satu pun tahap berjalan yang aktif, lamaran baru tidak punya tempat masuk. */
+        if (($data['kind'] !== 'open' || ! $data['is_active'])
+            && $stages->where('is_active', 1)->where('kind', 'open')->where('id !=', $id)->countAllResults() === 0) {
+            return redirect()->back()->with('error', 'Harus ada minimal satu tahap berjalan yang aktif.');
+        }
+
         if (! $stages->update($id, $data)) {
             return redirect()->back()->withInput()->with('errors', $stages->errors());
         }

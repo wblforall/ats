@@ -1,6 +1,6 @@
 <?php $this->setVar('title', 'Reset Sandi') ?>
 <?php $this->setVar('heading', 'Kata sandi baru') ?>
-<?php $this->setVar('lead', 'Buat kata sandi baru untuk akun Anda, minimal 6 karakter.') ?>
+<?php $this->setVar('lead', 'Buat kata sandi baru untuk akun Anda.') ?>
 <?= $this->extend('layouts/auth') ?>
 
 <?= $this->section('form') ?>
@@ -8,7 +8,8 @@
     <?= csrf_field() ?>
     <div class="form-row">
         <label for="password">Kata sandi baru</label>
-        <input type="password" id="password" name="password" class="form-control" required minlength="6" autocomplete="new-password">
+        <input type="password" id="password" name="password" class="form-control" required autocomplete="new-password">
+        <?= view('partials/aturan_sandi') ?>
     </div>
     <div class="form-row">
         <label for="password_confirm">Ulangi kata sandi</label>

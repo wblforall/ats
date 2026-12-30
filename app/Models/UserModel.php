@@ -60,6 +60,12 @@ class UserModel extends Model
         return $data;
     }
 
+    /** Sidik sandi untuk sesi: berubah begitu sandinya diganti. */
+    public static function stamp(array $user): string
+    {
+        return substr(hash('sha256', (string) $user['password_hash']), 0, 16);
+    }
+
     public function findActiveByEmail(string $email): ?array
     {
         return $this->where('email', $email)->where('is_active', 1)->first();

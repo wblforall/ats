@@ -209,7 +209,7 @@ $umur = $app['birth_date'] ? (int) ((time() - strtotime($app['birth_date'])) / 3
                                 <form method="post" action="<?= site_url('interview/' . $iv['id'] . '/status') ?>" style="display:inline;">
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="status" value="canceled">
-                                    <button class="btn btn-ghost btn-sm" data-confirm="Batalkan jadwal ini?"><?= icon('x') ?> Batalkan</button>
+                                    <button class="btn btn-ghost btn-sm" data-confirm="Batalkan jadwal ini? Pelamar yang sudah diundang dan pewawancaranya langsung diberi tahu lewat email."><?= icon('x') ?> Batalkan</button>
                                 </form>
                             <?php endif; ?>
                         </div>
@@ -396,13 +396,7 @@ $umur = $app['birth_date'] ? (int) ((time() - strtotime($app['birth_date'])) / 3
                     <div style="border-top:1px solid var(--line); padding:9px 0;">
                         <div style="font-size:13px;"><?= esc($mail['subject']) ?></div>
                         <div style="font-size:11.5px; color:var(--ink-faint);">
-                            <?php
-                            $mailBadge = match ($mail['status']) {
-                                'sent' => 'badge-green', 'failed' => 'badge-red', default => 'badge-amber',
-                            };
-                            $mailLabel = ['queued' => 'Antre', 'sent' => 'Terkirim', 'failed' => 'Gagal'][$mail['status']] ?? $mail['status'];
-                            ?>
-                            <span class="badge <?= $mailBadge ?>"><?= $mailLabel ?></span>
+                            <span class="badge <?= \App\Models\EmailOutboxModel::BADGES[$mail['status']] ?>"><?= \App\Models\EmailOutboxModel::LABELS[$mail['status']] ?></span>
                             <?= tgl($mail['created_at'], true) ?>
                         </div>
                     </div>

@@ -77,7 +77,7 @@ class EmailTemplateSeeder extends Seeder
             ],
         ];
 
-        foreach (InterviewResponseTemplates::all() as $tpl) {
+        foreach ([...InterviewResponseTemplates::all(), ...InterviewNoticeTemplates::all()] as $tpl) {
             $templates[] = [...$tpl, 0];
         }
 

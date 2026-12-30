@@ -147,6 +147,10 @@ class Jobs extends BaseController
             'closing_date'    => $this->request->getPost('closing_date') ?: null,
         ];
 
+        if ($data['salary_min'] !== null && $data['salary_max'] !== null && (int) $data['salary_min'] > (int) $data['salary_max']) {
+            return redirect()->back()->withInput()->with('error', 'Gaji minimum tidak boleh lebih besar dari gaji maksimum.');
+        }
+
         if ($id === null) {
             $unitCode     = model(UnitModel::class)->find($unitId)['code'] ?? 'JOB';
             $data['code'] = $jobs->generateCode($unitCode);

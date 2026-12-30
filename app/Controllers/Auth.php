@@ -51,6 +51,7 @@ class Auth extends BaseController
             'user_name'  => $user['name'],
             'user_email' => $user['email'],
             'user_role'  => $user['role'],
+            'user_stamp' => UserModel::stamp($user),
             'unit_id'    => $user['unit_id'] !== null ? (int) $user['unit_id'] : null,
             'unit_name'  => $unitName ?? 'Semua Unit',
         ]);
@@ -101,6 +102,7 @@ class Auth extends BaseController
 
             $settings = model(\App\Models\SettingModel::class);
             model(\App\Models\EmailOutboxModel::class)->queue([
+                'template_code' => \App\Models\EmailOutboxModel::RESET,
                 'to_email' => $user['email'],
                 'to_name'  => $user['name'],
                 'subject'  => 'Reset Kata Sandi ' . $settings->value('company_name', 'ATS WBL'),
@@ -143,8 +145,8 @@ class Auth extends BaseController
         }
 
         $password = (string) $this->request->getPost('password');
-        if (mb_strlen($password) < 6) {
-            return redirect()->back()->with('error', 'Kata sandi minimal 6 karakter.');
+        if ($kurang = \App\Libraries\AturanSandi::periksa($password)) {
+            return redirect()->back()->with('error', $kurang);
         }
         if ($password !== (string) $this->request->getPost('password_confirm')) {
             return redirect()->back()->with('error', 'Konfirmasi kata sandi tidak cocok.');

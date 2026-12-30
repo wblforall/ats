@@ -21,10 +21,30 @@ class EmailOutboxModel extends Model
         'body'     => 'required',
     ];
 
+    /** Kode email reset sandi: isinya kunci masuk akun, tidak pernah ditampilkan. */
+    public const RESET = 'password_reset';
+
+    public const LABELS = ['held' => 'Perlu Ditinjau', 'queued' => 'Antre', 'sent' => 'Terkirim', 'failed' => 'Gagal'];
+    public const BADGES = ['held' => 'badge-blue', 'queued' => 'badge-amber', 'sent' => 'badge-green', 'failed' => 'badge-red'];
+
+    /** Semua email selain reset sandi — satu-satunya yang boleh dilihat di menu Email. */
+    public function viewable(): static
+    {
+        return $this->groupStart()->where('template_code', null)->orWhere('template_code !=', self::RESET)->groupEnd();
+    }
+
+    /** Buang email yang belum ditinjau untuk satu lamaran; kembalikan jumlahnya. */
+    public function discardHeld(int $applicationId): int
+    {
+        $this->where('application_id', $applicationId)->where('status', 'held')->delete();
+
+        return $this->db->affectedRows();
+    }
+
     /** Masukkan ke antrean; pengiriman sebenarnya ditangani EmailService. */
     public function queue(array $data): int
     {
-        $data['status']   = 'queued';
+        $data['status'] ??= 'queued'; // 'held' = menunggu ditinjau, tidak disentuh cron
         $data['attempts'] = 0;
 
         return (int) $this->insert($data, true);
@@ -43,6 +63,9 @@ class EmailOutboxModel extends Model
 
     public function markSent(int $id): void
     {
+        if (($this->find($id)['template_code'] ?? null) === self::RESET) {
+            $this->update($id, ['body' => '<p>(tautan reset tidak disimpan)</p>']);
+        }
         $this->update($id, [
             'status'     => 'sent',
             'sent_at'    => date('Y-m-d H:i:s'),

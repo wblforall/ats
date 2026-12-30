@@ -18,10 +18,21 @@ class Users extends BaseController
         return $this->render('users/index', [
             'title'  => 'Pengguna',
             'active' => 'users',
-            'users'  => model(UserModel::class)->withUnit($unitId)->orderBy('users.name', 'ASC')->findAll(),
+            'users'  => $this->visibleUsers($unitId),
             'units'  => $this->allowedUnits(),
             'roles'  => $this->allowedRoles(),
         ]);
+    }
+
+    /** Akun Super Admin hanya terlihat oleh sesama Super Admin. */
+    private function visibleUsers(?int $unitId): array
+    {
+        $users = model(UserModel::class)->withUnit($unitId);
+        if (! $this->isRole('superadmin')) {
+            $users->where('users.role !=', 'superadmin');
+        }
+
+        return $users->orderBy('users.name', 'ASC')->findAll();
     }
 
     public function create()
@@ -94,6 +105,9 @@ class Users extends BaseController
         if ($id === null && $password === '') {
             return redirect()->back()->withInput()->with('error', 'Kata sandi wajib diisi untuk pengguna baru.');
         }
+        if ($password !== '' && $kurang = \App\Libraries\AturanSandi::periksa($password)) {
+            return redirect()->back()->withInput()->with('error', $kurang);
+        }
         if ($password !== '') {
             $data['password'] = $password; // di-hash otomatis oleh model
         }
@@ -158,7 +172,7 @@ class Users extends BaseController
     private function findScoped(int $id): ?array
     {
         $user = model(UserModel::class)->find($id);
-        if (! $user) {
+        if (! $user || ($user['role'] === 'superadmin' && ! $this->isRole('superadmin'))) {
             return null;
         }
         $scope = $this->scopeUnitId();

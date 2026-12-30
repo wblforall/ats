@@ -105,6 +105,7 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
         $routes->post('email/template/(:num)', 'Emails::updateTemplate/$1');
         $routes->get('email/(:num)', 'Emails::view/$1');
         $routes->post('email/(:num)/kirim', 'Emails::send/$1');
+        $routes->post('email/(:num)/buang', 'Emails::discard/$1');
 
         $routes->get('laporan', 'Reports::index');
 

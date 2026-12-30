@@ -23,9 +23,11 @@ class EmailQueue
      * @param array $extra Placeholder tambahan tanpa kurung kurawal,
      *                     mis. ['tanggal_interview' => '25 Agustus 2026'].
      *
+     * @param bool  $review  true: tunggu ditinjau HR, jangan dikirim cron.
+     *
      * @return int|null id antrean, atau null bila template tidak ada/nonaktif.
      */
-    public function queueForApplication(string $templateCode, int $applicationId, array $extra = [], ?int $userId = null): ?int
+    public function queueForApplication(string $templateCode, int $applicationId, array $extra = [], ?int $userId = null, bool $review = false): ?int
     {
         $template = model(EmailTemplateModel::class)->findByCode($templateCode);
         if (! $template) {
@@ -53,9 +55,9 @@ class EmailQueue
             'to_email'       => $application['email'],
             'to_name'        => $application['full_name'],
             'subject'        => $this->fill($template['subject'], $values),
-            'body'           => $this->fill($body, $values),
+            'body'           => $this->fill($body, $values, true),
             'created_by'     => $userId,
-        ]);
+        ] + ($review ? ['status' => 'held'] : []));
     }
 
     /**
@@ -78,7 +80,7 @@ class EmailQueue
             'to_email'       => $toEmail,
             'to_name'        => $toName,
             'subject'        => $this->fill($template['subject'], $values),
-            'body'           => $this->fill($template['body'], $values),
+            'body'           => $this->fill($template['body'], $values, true),
         ]);
     }
 
@@ -111,10 +113,20 @@ class EmailQueue
         ];
     }
 
-    /** Ganti {{placeholder}} dengan nilainya; yang tak dikenal dibiarkan apa adanya. */
-    public function fill(string $text, array $values): string
+    /** Nilai yang memang berupa HTML buatan sistem; isian orang di dalamnya sudah diamankan. */
+    private const HTML_VALUES = ['tombol_jawaban', 'pesan_hr', 'alasan'];
+
+    /**
+     * Ganti {{placeholder}} dengan nilainya; yang tak dikenal dibiarkan apa adanya.
+     * Di badan email ($html) isian orang diamankan: nama pelamar yang berisi
+     * tautan tidak boleh menjadi tautan di email resmi HRD.
+     */
+    public function fill(string $text, array $values, bool $html = false): string
     {
         foreach ($values as $key => $value) {
+            if ($html && ! in_array($key, self::HTML_VALUES, true)) {
+                $value = esc((string) $value);
+            }
             $text = str_replace('{{' . $key . '}}', (string) $value, $text);
         }
 

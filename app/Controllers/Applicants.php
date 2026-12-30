@@ -129,6 +129,8 @@ class Applicants extends BaseController
             ? (trim((string) $this->request->getPost('reject_reason')) ?: null)
             : null;
 
+        $pindah = (int) $application['stage_id'] !== $toStageId || $application['status'] !== model(StageModel::class)->statusForKind($stage['kind']);
+
         $ok = model(ApplicationModel::class)
             ->moveStage($id, $toStageId, $this->auth['id'], $note, $reason);
 
@@ -148,22 +150,57 @@ class Applicants extends BaseController
         };
 
         $emailMsg = '';
-        if ($templateCode) {
+
+        /* Surat dari tahap sebelumnya yang belum ditinjau tidak berlaku lagi:
+           salah geser ke Tidak Lolos tidak boleh meninggalkan surat penolakan. */
+        if ($pindah && model(\App\Models\EmailOutboxModel::class)->discardHeld($id) > 0) {
+            $emailMsg .= ' Email dari tahap sebelumnya yang belum ditinjau dibuang.';
+        }
+
+        if ($stage['kind'] === 'rejected' && ($n = $this->cancelUpcoming($id)) > 0) {
+            $emailMsg .= " {$n} jadwal interview yang akan datang ikut dibatalkan.";
+        }
+
+        if ($stage['kind'] === 'hired' && $pindah) {
+            $job      = model(JobModel::class)->find((int) $application['job_id']);
+            $diterima = model(ApplicationModel::class)->where('job_id', $application['job_id'])->where('status', 'hired')->countAllResults();
+            if ($job && $job['status'] === 'open' && $diterima >= (int) $job['openings']) {
+                $emailMsg .= " Sudah {$diterima} orang diterima dari kebutuhan {$job['openings']}; tutup lowongannya bila sudah cukup.";
+            }
+        }
+
+        if ($templateCode && $pindah) {
             $tpl = model(\App\Models\EmailTemplateModel::class)->findByCode($templateCode);
             if ($tpl) {
                 $queue    = new EmailQueue();
-                $outboxId = $queue->queueForApplication($templateCode, $id, [], $this->auth['id']);
+                $outboxId = $queue->queueForApplication($templateCode, $id, [], $this->auth['id'], ! $tpl['auto_send']);
 
-                if ($outboxId && $tpl['auto_send'] && $queue->smtpReady() && $queue->sendNow($outboxId)) {
-                    $emailMsg = ' Email "' . $tpl['name'] . '" langsung dikirim.';
+                if ($outboxId && ! $tpl['auto_send']) {
+                    $emailMsg .= ' Email "' . $tpl['name'] . '" belum dikirim; tinjau dulu di menu Email.';
+                } elseif ($outboxId && $tpl['auto_send'] && $queue->smtpReady() && $queue->sendNow($outboxId)) {
+                    $emailMsg .= ' Email "' . $tpl['name'] . '" langsung dikirim.';
                 } elseif ($outboxId) {
-                    $emailMsg = ' Email "' . $tpl['name'] . '" disiapkan di antrean.';
+                    $emailMsg .= ' Email "' . $tpl['name'] . '" masuk antrean dan dikirim otomatis.';
                 }
             }
         }
 
         return redirect()->to(site_url('pelamar/' . $id))
             ->with('success', 'Tahap dipindah ke "' . $stage['name'] . '".' . $emailMsg);
+    }
+
+    /** Batalkan jadwal interview yang belum lewat; pewawancaranya diberi tahu. */
+    private function cancelUpcoming(int $applicationId): int
+    {
+        $interviews = model(InterviewModel::class);
+        $rows = $interviews->where('application_id', $applicationId)->where('status', 'scheduled')
+            ->where('scheduled_at >=', date('Y-m-d H:i:s'))->findAll();
+        foreach ($rows as $row) {
+            $interviews->update((int) $row['id'], ['status' => 'canceled']);
+            (new \App\Libraries\InterviewNotice())->panel($row, 'Interview dibatalkan');
+        }
+
+        return count($rows);
     }
 
     public function addNote(int $id)
@@ -279,7 +316,11 @@ class Applicants extends BaseController
             'note'           => 'Pelamar mengundurkan diri. ' . $reason,
         ]);
 
-        return redirect()->to(site_url('pelamar/' . $id))->with('info', 'Pelamar ditandai mengundurkan diri.');
+        model(\App\Models\EmailOutboxModel::class)->discardHeld($id);
+        $n = $this->cancelUpcoming($id);
+
+        return redirect()->to(site_url('pelamar/' . $id))->with('info', 'Pelamar ditandai mengundurkan diri.'
+            . ($n > 0 ? " {$n} jadwal interview yang akan datang ikut dibatalkan." : ''));
     }
 
     /**

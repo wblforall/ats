@@ -19,6 +19,12 @@
     <?php endif; ?>
 </div>
 
+<?php if ($counts['held'] > 0): ?>
+    <div class="alert alert-info">
+        <?= icon('info') ?>
+        <span><b><?= (int) $counts['held'] ?> email perlu ditinjau.</b> Buka isinya, lalu kirim atau buang. Email ini tidak terkirim sendiri.</span>
+    </div>
+<?php endif; ?>
 <?php if (! $smtpReady): ?>
     <div class="alert alert-info">
         <?= icon('info') ?>
@@ -30,6 +36,7 @@
     <?php
     $tabs = [
         ''       => 'Semua (' . $counts['all'] . ')',
+        'held'   => 'Perlu Ditinjau (' . $counts['held'] . ')',
         'queued' => 'Antre (' . $counts['queued'] . ')',
         'sent'   => 'Terkirim (' . $counts['sent'] . ')',
         'failed' => 'Gagal (' . $counts['failed'] . ')',
@@ -62,19 +69,19 @@
                             <?php endif; ?>
                         </td>
                         <td>
-                            <?php
-                            $b = ['sent' => 'badge-green', 'failed' => 'badge-red', 'queued' => 'badge-amber'][$mail['status']];
-                            $l = ['sent' => 'Terkirim', 'failed' => 'Gagal', 'queued' => 'Antre'][$mail['status']];
-                            ?>
-                            <span class="badge <?= $b ?>"><?= $l ?></span>
+                            <span class="badge <?= \App\Models\EmailOutboxModel::BADGES[$mail['status']] ?>"><?= \App\Models\EmailOutboxModel::LABELS[$mail['status']] ?></span>
                             <?php if ((int) $mail['attempts'] > 0): ?><small style="color:var(--ink-faint);"> · <?= (int) $mail['attempts'] ?>x</small><?php endif; ?>
                         </td>
                         <td><small><?= sejak($mail['created_at']) ?></small></td>
-                        <td style="text-align:right;">
+                        <td style="text-align:right; white-space:nowrap;">
                             <?php if ($mail['status'] !== 'sent'): ?>
                                 <form method="post" action="<?= site_url('email/' . $mail['id'] . '/kirim') ?>" style="display:inline;">
                                     <?= csrf_field() ?>
                                     <button type="submit" class="btn btn-ghost btn-sm"><?= icon('mail') ?> Kirim</button>
+                                </form>
+                                <form method="post" action="<?= site_url('email/' . $mail['id'] . '/buang') ?>" style="display:inline;">
+                                    <?= csrf_field() ?>
+                                    <button type="submit" class="btn btn-ghost btn-sm" aria-label="Buang email" title="Buang" data-confirm="Buang email ini? Email tidak akan dikirim."><?= icon('trash') ?></button>
                                 </form>
                             <?php endif; ?>
                         </td>

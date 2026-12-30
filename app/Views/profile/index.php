@@ -31,6 +31,7 @@
             <div class="form-row">
                 <label for="password">Kata Sandi Baru</label>
                 <input type="password" id="password" name="password" class="form-control" autocomplete="new-password">
+                <?= view('partials/aturan_sandi') ?>
             </div>
             <div class="form-row">
                 <label for="password_confirm">Ulangi Sandi</label>

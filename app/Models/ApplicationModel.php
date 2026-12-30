@@ -113,11 +113,13 @@ class ApplicationModel extends Model
         }
 
         $fromStageId = (int) $application['stage_id'];
-        if ($fromStageId === $toStageId && $rejectReason === null) {
+        $status      = model(StageModel::class)->statusForKind($stage['kind']);
+
+        /* Tahap sama tapi status beda = pelamar yang mundur diaktifkan lagi. */
+        if ($fromStageId === $toStageId && $status === $application['status'] && $rejectReason === null) {
             return true;
         }
 
-        $status = model(StageModel::class)->statusForKind($stage['kind']);
         $now    = date('Y-m-d H:i:s');
 
         $this->db->transStart();

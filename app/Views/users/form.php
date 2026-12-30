@@ -46,6 +46,7 @@
             <div class="form-row">
                 <label for="password">Kata Sandi <?= $user ? '' : '<span class="req">*</span>' ?></label>
                 <input type="password" id="password" name="password" class="form-control" <?= $user ? '' : 'required' ?> autocomplete="new-password">
+                <?= view('partials/aturan_sandi') ?>
                 <?php if ($user): ?><div class="hint">Kosongkan bila tidak ingin mengubah sandi.</div><?php endif; ?>
             </div>
             <div class="form-row" style="display:flex; align-items:flex-end;">

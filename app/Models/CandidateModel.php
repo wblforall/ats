@@ -34,6 +34,16 @@ class CandidateModel extends Model
 
     public const EDUCATION_LEVELS = ['SMA/SMK', 'D1', 'D2', 'D3', 'D4', 'S1', 'S2', 'S3'];
 
+    /** Kolom yang perubahannya dicatat saat orang yang sama melamar lagi. */
+    private const TRACKED = [
+        'full_name' => 'Nama', 'phone' => 'Nomor HP', 'birth_date' => 'Tanggal lahir', 'city' => 'Domisili',
+        'education_level' => 'Pendidikan', 'school' => 'Sekolah', 'current_position' => 'Posisi sekarang',
+        'current_company' => 'Perusahaan sekarang',
+    ];
+
+    /** @var string[] perubahan dari findOrCreate() terakhir. */
+    public array $changes = [];
+
     public function findByEmail(string $email): ?array
     {
         return $this->where('email', $email)->first();
@@ -42,7 +52,8 @@ class CandidateModel extends Model
     /**
      * Ambil kandidat yang emailnya sudah ada, atau buat baru. Dipakai form
      * lamaran publik supaya satu orang tidak jadi banyak baris kandidat.
-     * Data profil yang sudah terisi tidak ditimpa nilai kosong.
+     * Isian baru menggantikan yang lama; yang dikosongkan tidak menghapus. Nilai
+     * lama dicatat di $changes supaya HR bisa melihat apa yang berubah.
      *
      * Pencariannya sengaja menyertakan baris yang terhapus lunak: kunci unik
      * email di basis data tidak peduli `deleted_at`, jadi kalau yang terhapus
@@ -53,6 +64,7 @@ class CandidateModel extends Model
      */
     public function findOrCreate(array $data): ?int
     {
+        $this->changes = [];
         $existing = $this->withDeleted()->where('email', $data['email'])->first();
 
         if (! $existing) {
@@ -61,11 +73,18 @@ class CandidateModel extends Model
             return $id === false ? null : (int) $id;
         }
 
-        $update = array_filter(
-            $data,
-            static fn ($v, $k) => $k !== 'email' && $v !== null && $v !== '' && ($existing[$k] ?? null) === null,
-            ARRAY_FILTER_USE_BOTH
-        );
+        $update = [];
+        foreach ($data as $k => $v) {
+            $lama = $existing[$k] ?? null;
+            if ($k === 'email' || $v === null || $v === '' || (string) $v === (string) $lama
+                || (is_numeric($v) && is_numeric($lama) && $k === 'years_experience' && (float) $v === (float) $lama)) {
+                continue;
+            }
+            $update[$k] = $v;
+            if ($lama !== null && $lama !== '' && isset(self::TRACKED[$k])) {
+                $this->changes[] = self::TRACKED[$k] . ': ' . $lama . ' → ' . $v;
+            }
+        }
 
         if (($existing['deleted_at'] ?? null) !== null) {
             $update['deleted_at'] = null;

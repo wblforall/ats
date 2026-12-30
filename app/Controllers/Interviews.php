@@ -72,6 +72,11 @@ class Interviews extends BaseController
         $jam     = trim((string) $this->request->getPost('jam'));
         $scheduledAt = $tanggal && $jam ? $tanggal . ' ' . $jam . ':00' : null;
 
+        $dipilih = $this->chosenParticipants($application['unit_id']);
+        if ($scheduledAt && $masalah = $this->scheduleProblem($applicationId, $scheduledAt, $dipilih)) {
+            return redirect()->back()->withInput()->with('error', $masalah);
+        }
+
         $interviews = model(InterviewModel::class);
         $data = [
             'application_id' => $applicationId,
@@ -92,14 +97,8 @@ class Interviews extends BaseController
 
         $interviewId = $interviews->getInsertID();
 
-        /* Pewawancara yang ditugaskan. Disaring ke yang benar-benar boleh
-           menilai di unit ini, supaya id sembarang dari form tidak menyusup. */
-        $sah = array_keys(model(UserModel::class)->interviewerOptions($application['unit_id']));
-        $dipilih = array_intersect(
-            array_map('intval', (array) $this->request->getPost('participants')),
-            $sah
-        );
         model(InterviewParticipantModel::class)->sync($interviewId, $dipilih);
+        $diberitahu = (new \App\Libraries\InterviewNotice())->panel($interviews->find($interviewId), 'Anda ditugaskan mewawancarai');
 
         /* Undangan ke pelamar. Diminta: langsung dikirim begitu jadwal
            disimpan, bukan sekadar diantrekan. */
@@ -108,7 +107,7 @@ class Interviews extends BaseController
             : '';
 
         return redirect()->to(site_url('pelamar/' . $applicationId) . '#interview')
-            ->with('success', 'Interview dijadwalkan.' . $pesanEmail);
+            ->with('success', 'Interview dijadwalkan.' . $pesanEmail . ($diberitahu ? ' Pewawancara diberi tahu lewat email.' : ''));
     }
 
     /** Form ubah jadwal interview yang sudah ada. */
@@ -160,9 +159,17 @@ class Interviews extends BaseController
             'meeting_link' => $this->request->getPost('meeting_link') ?: null,
         ];
 
+        $dipilih = $this->chosenParticipants($interview['unit_id']);
+        $semula  = model(InterviewParticipantModel::class)->idsFor($id);
+        $geser   = $scheduledAt !== $interview['scheduled_at'];
+        if (($geser || array_diff($dipilih, $semula) || $data['duration_min'] !== (int) $interview['duration_min'])
+            && $masalah = $this->scheduleProblem((int) $interview['application_id'], $scheduledAt, $dipilih, $id, $geser)) {
+            return redirect()->back()->withInput()->with('error', $masalah);
+        }
+
         /* Waktu berubah: jawaban pelamar atas jadwal lama tak berlaku lagi dan
            tombol di email lama dimatikan. */
-        if ($scheduledAt !== $interview['scheduled_at']) {
+        if ($geser) {
             $data += InterviewModel::freshResponse();
         }
 
@@ -171,9 +178,20 @@ class Interviews extends BaseController
             return redirect()->back()->withInput()->with('errors', $interviews->errors());
         }
 
-        $sah = array_keys(model(UserModel::class)->interviewerOptions($interview['unit_id']));
-        $dipilih = array_intersect(array_map('intval', (array) $this->request->getPost('participants')), $sah);
+        /* Yang dilepas diberi tahu sebelum daftarnya diganti. */
+        $notice = new \App\Libraries\InterviewNotice();
+        if ($lepas = array_values(array_diff($semula, $dipilih))) {
+            $notice->panel($interview, 'Anda tidak lagi ditugaskan pada interview ini', $lepas);
+        }
         model(InterviewParticipantModel::class)->sync($id, $dipilih);
+        $kini = $interviews->find($id);
+        if ($baru = array_values(array_diff($dipilih, $semula))) {
+            $notice->panel($kini, 'Anda ditugaskan mewawancarai', $baru);
+        }
+        $pindahTempat = $kini['location'] !== $interview['location'] || $kini['meeting_link'] !== $interview['meeting_link'];
+        if (($geser || $pindahTempat) && $tetap = array_values(array_intersect($dipilih, $semula))) {
+            $notice->panel($kini, 'Jadwal interview berubah', $tetap);
+        }
 
         $pesanEmail = $this->request->getPost('kirim_undangan') ? $this->sendInvitation($id) : '';
 
@@ -194,7 +212,14 @@ class Interviews extends BaseController
             return redirect()->to(site_url('interview/' . $id . '/ubah?usulan=1'))
                 ->with('error', 'Waktu usulan pelamar sudah lewat. Tentukan waktu lain.');
         }
+        $bentrok = model(InterviewModel::class)->clashes((int) $interview['application_id'], $usulan, (int) $interview['duration_min'],
+            model(InterviewParticipantModel::class)->idsFor($id), $id);
+        if ($bentrok !== []) {
+            return redirect()->to(site_url('interview/' . $id . '/ubah?usulan=1'))
+                ->with('error', 'Waktu usulan bentrok: ' . implode('; ', $bentrok) . '. Tentukan waktu lain.');
+        }
         model(InterviewModel::class)->update($id, ['scheduled_at' => $usulan] + InterviewModel::freshResponse());
+        (new \App\Libraries\InterviewNotice())->panel(model(InterviewModel::class)->find($id), 'Jadwal interview berubah');
         $this->note($interview, 'Permintaan jadwal ulang disetujui. Jadwal dipindah ke '
             . hari($usulan) . ', ' . tgl($usulan, true) . ' WITA.');
 
@@ -238,8 +263,49 @@ class Interviews extends BaseController
 
         model(InterviewModel::class)->update($id, ['status' => $status]);
 
+        /* Jadwal yang belum lewat dibatalkan HR: pewawancara diberi tahu, dan
+           pelamar juga bila undangannya sudah pernah dikirim. */
+        $pesan = '';
+        if ($status === 'canceled' && $interview['status'] === 'scheduled' && strtotime($interview['scheduled_at']) > time()) {
+            (new \App\Libraries\InterviewNotice())->panel($interview, 'Interview dibatalkan');
+            $pesan = $interview['invited_at']
+                ? $this->queueAndSend('interview_canceled', $interview, ['tombol_jawaban' => ''])
+                : ' Undangan belum pernah dikirim, jadi pelamar tidak diberi tahu.';
+        }
+
         return redirect()->to(site_url('pelamar/' . $interview['application_id']) . '#interview')
-            ->with('success', 'Status interview diperbarui.');
+            ->with('success', 'Status interview diperbarui.' . $pesan);
+    }
+
+    /** Pewawancara dari form, disaring ke yang benar-benar boleh menilai di unit ini. */
+    private function chosenParticipants($unitId): array
+    {
+        $sah = array_keys(model(UserModel::class)->interviewerOptions($unitId));
+
+        return array_values(array_unique(array_intersect(
+            array_map('intval', (array) $this->request->getPost('participants')),
+            $sah
+        )));
+    }
+
+    /** Alasan jadwal tidak bisa disimpan, atau null. Bentrok boleh diteruskan bila dicentang. */
+    private function scheduleProblem(int $applicationId, string $at, array $userIds, ?int $exceptId = null, bool $cekLampau = true): ?string
+    {
+        $waktu = strtotime($at);
+        if ($waktu === false) {
+            return null; // format dinilai model
+        }
+        if ($cekLampau && $waktu <= time()) {
+            return 'Waktu interview sudah lewat. Pilih tanggal dan jam yang akan datang.';
+        }
+        if ($this->request->getPost('tetap_bentrok')) {
+            return null;
+        }
+        $menit   = (int) $this->request->getPost('duration_min') ?: 60;
+        $bentrok = model(InterviewModel::class)->clashes($applicationId, $at, $menit, $userIds, $exceptId);
+
+        return $bentrok === [] ? null : 'Jadwal bentrok: ' . implode('; ', $bentrok)
+            . '. Ubah waktunya, atau centang "Tetap simpan walau bentrok".';
     }
 
     /**

@@ -7,8 +7,8 @@ $action  = $isEdit ? site_url('interview/' . $interview['id'] . '/ubah') : site_
 $chosen  = $chosen ?? [];
 $usulan  = ! empty($pakaiUsulan);
 $waktu   = $isEdit ? ($usulan ? $interview['reschedule_proposed_at'] : $interview['scheduled_at']) : null;
-$vTgl    = $isEdit ? date('Y-m-d', strtotime($waktu)) : old('tanggal');
-$vJam    = $isEdit ? date('H:i', strtotime($waktu)) : old('jam', '10:00');
+$vTgl    = old('tanggal', $isEdit ? date('Y-m-d', strtotime($waktu)) : '');
+$vJam    = old('jam', $isEdit ? date('H:i', strtotime($waktu)) : '10:00');
 ?>
 
 <div class="page-head">
@@ -33,7 +33,11 @@ $vJam    = $isEdit ? date('H:i', strtotime($waktu)) : old('jam', '10:00');
 <form method="post" action="<?= $action ?>">
     <?= csrf_field() ?>
 
-    <div class="grid" style="grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items:start;">
+    <style>
+        .jadwal-kolom { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; }
+        @media (max-width: 820px) { .jadwal-kolom { grid-template-columns: minmax(0, 1fr); } }
+    </style>
+    <div class="grid jadwal-kolom">
         <div class="card">
             <div class="section-title" style="margin-top:0;">Waktu & Tempat</div>
 
@@ -88,7 +92,7 @@ $vJam    = $isEdit ? date('H:i', strtotime($waktu)) : old('jam', '10:00');
                     <div style="display:flex; flex-direction:column; gap:8px;">
                         <?php foreach ($interviewers as $uid => $nama): ?>
                             <label style="display:flex; gap:9px; align-items:center; font-size:13.5px;">
-                                <input type="checkbox" name="participants[]" value="<?= $uid ?>" <?= in_array((int)$uid, $chosen, true) ? 'checked' : '' ?>>
+                                <input type="checkbox" name="participants[]" value="<?= $uid ?>" <?= in_array((int) $uid, array_map('intval', (array) old('participants', $chosen)), true) ? 'checked' : '' ?>>
                                 <?= esc($nama) ?>
                             </label>
                         <?php endforeach; ?>
@@ -108,6 +112,14 @@ $vJam    = $isEdit ? date('H:i', strtotime($waktu)) : old('jam', '10:00');
                     undangan menunggu di antrean untuk dikirim ulang.
                 </p>
             </div>
+
+            <?php if (str_starts_with((string) session()->getFlashdata('error'), 'Jadwal bentrok')): ?>
+                <div class="card" style="margin-top:18px;">
+                    <label style="display:flex; gap:9px; align-items:center; font-size:13px;">
+                        <input type="checkbox" name="tetap_bentrok" value="1"> Tetap simpan walau bentrok
+                    </label>
+                </div>
+            <?php endif; ?>
 
             <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; margin-top:18px;">
                 <?= icon('check') ?> <?= $isEdit ? 'Simpan Perubahan' : 'Simpan Jadwal' ?>

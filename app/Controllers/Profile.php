@@ -31,6 +31,9 @@ class Profile extends BaseController
             if ($password !== (string) $this->request->getPost('password_confirm')) {
                 return redirect()->back()->with('error', 'Konfirmasi kata sandi tidak cocok.');
             }
+            if ($kurang = \App\Libraries\AturanSandi::periksa($password)) {
+                return redirect()->back()->with('error', $kurang);
+            }
             $data['password'] = $password;
         }
 
@@ -40,6 +43,8 @@ class Profile extends BaseController
 
         /* Segarkan nama di sesi agar topbar ikut berubah. */
         session()->set('user_name', $data['name']);
+        /* Sesi ini tetap masuk; sesi lain dengan sandi lama keluar. */
+        session()->set('user_stamp', UserModel::stamp($users->find($this->auth['id'])));
 
         return redirect()->to(site_url('profil'))->with('success', 'Profil diperbarui.');
     }

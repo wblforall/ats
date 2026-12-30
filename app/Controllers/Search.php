@@ -25,6 +25,11 @@ class Search extends BaseController
                     ->orLike('candidates.phone', $q)
                 ->groupEnd();
             $ab = model(ApplicationModel::class)->scopeUnit($ab, $unitId);
+            if ($this->isRole('interviewer')) {
+                /* Pewawancara hanya menemukan pelamar yang ditugaskan kepadanya. */
+                $ab->where('EXISTS (SELECT 1 FROM interviews iv JOIN interview_participants ip ON ip.interview_id = iv.id
+                    WHERE iv.application_id = applications.id AND iv.deleted_at IS NULL AND ip.user_id = ' . (int) $this->auth['id'] . ')', null, false);
+            }
             $pelamar = $ab->orderBy('applications.applied_at', 'DESC')->findAll(20);
 
             /* Lowongan — hanya untuk peran yang boleh melihat lowongan. */

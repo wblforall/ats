@@ -17,11 +17,11 @@ class Emails extends BaseController
     {
         $status = (string) $this->request->getGet('status');
 
-        $outbox = model(EmailOutboxModel::class)
+        $outbox = model(EmailOutboxModel::class)->viewable()
             ->select('email_outbox.*, users.name AS sender_name')
             ->join('users', 'users.id = email_outbox.created_by', 'left');
 
-        if ($status !== '' && in_array($status, ['queued', 'sent', 'failed'], true)) {
+        if ($status !== '' && isset(EmailOutboxModel::LABELS[$status])) {
             $outbox->where('email_outbox.status', $status);
         }
 
@@ -46,6 +46,11 @@ class Emails extends BaseController
             return redirect()->back()->with('error', 'SMTP belum dikonfigurasi di .env, email belum bisa dikirim.');
         }
 
+        $mail = model(EmailOutboxModel::class)->viewable()->find($id);
+        if (! $mail || $mail['status'] === 'sent') {
+            return redirect()->to(site_url('email'))->with('error', 'Email tidak ditemukan atau sudah terkirim.');
+        }
+
         $terkirim = $queue->sendNow($id);
 
         return redirect()->back()->with(
@@ -54,7 +59,20 @@ class Emails extends BaseController
         );
     }
 
-    /** Kirim semua yang tertunda sekaligus. */
+    /** Buang email yang belum terkirim, mis. surat penolakan yang batal. */
+    public function discard(int $id)
+    {
+        $outbox = model(EmailOutboxModel::class);
+        $mail   = $outbox->viewable()->find($id);
+        if (! $mail || $mail['status'] === 'sent') {
+            return redirect()->to(site_url('email'))->with('error', 'Email tidak ditemukan atau sudah terkirim.');
+        }
+        $outbox->delete($id);
+
+        return redirect()->to(site_url('email'))->with('success', 'Email dibuang dan tidak akan dikirim.');
+    }
+
+    /** Kirim semua yang tertunda sekaligus. Yang menunggu ditinjau tidak ikut. */
     public function flush()
     {
         $queue = new EmailQueue();
@@ -71,7 +89,7 @@ class Emails extends BaseController
 
     public function view(int $id)
     {
-        $mail = model(EmailOutboxModel::class)
+        $mail = model(EmailOutboxModel::class)->viewable()
             ->select('email_outbox.*, users.name AS sender_name')
             ->join('users', 'users.id = email_outbox.created_by', 'left')
             ->where('email_outbox.id', $id)->first();
@@ -139,10 +157,10 @@ class Emails extends BaseController
         $model = model(EmailOutboxModel::class);
 
         return [
-            'all'    => $model->countAll(),
-            'queued' => $model->where('status', 'queued')->countAllResults(),
-            'sent'   => $model->where('status', 'sent')->countAllResults(),
-            'failed' => $model->where('status', 'failed')->countAllResults(),
-        ];
+            'all' => $model->viewable()->countAllResults(),
+        ] + array_map(
+            static fn (string $s) => $model->viewable()->where('status', $s)->countAllResults(),
+            array_combine(array_keys(EmailOutboxModel::LABELS), array_keys(EmailOutboxModel::LABELS))
+        );
     }
 }

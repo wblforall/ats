@@ -216,6 +216,14 @@ class Career extends BaseController
         $candidates = model(CandidateModel::class);
         $email      = strtolower(trim((string) $this->request->getPost('email')));
 
+        /* Lamaran ganda ditolak SEBELUM data pelamar disentuh, supaya kiriman
+           yang ditolak tidak ikut mengubah nomor HP dan profilnya. */
+        $lama = $candidates->withDeleted()->where('email', $email)->first();
+        if ($lama && model(ApplicationModel::class)->existsFor((int) $lama['id'], (int) $job['id'])) {
+            return redirect()->to(site_url('lacak'))
+                ->with('info', 'Anda sudah pernah melamar posisi ini. Silakan lacak status lamaran Anda di halaman ini.');
+        }
+
         $candidateId = $candidates->findOrCreate([
             'full_name'        => trim((string) $this->request->getPost('full_name')),
             'email'            => $email,
@@ -294,6 +302,14 @@ class Career extends BaseController
             'note'           => 'Lamaran masuk melalui portal karir.',
             'created_at'     => $now,
         ]);
+
+        if ($candidates->changes !== []) {
+            model(\App\Models\ApplicationNoteModel::class)->insert([
+                'application_id' => $applicationId,
+                'user_id'        => null,
+                'note'           => 'Data pelamar berubah sejak lamaran sebelumnya. ' . implode('; ', $candidates->changes) . '.',
+            ]);
+        }
 
         if ($settings->value('auto_email_on_apply', '1') === '1') {
             (new EmailQueue())->queueForApplication('application_received', $applicationId);

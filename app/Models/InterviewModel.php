@@ -13,7 +13,7 @@ class InterviewModel extends Model
     protected $allowedFields  = [
         'application_id', 'round', 'title', 'mode', 'scheduled_at', 'duration_min',
         'location', 'meeting_link', 'status', 'notes', 'created_by',
-        'response_status', 'response_nonce', 'invited_at', 'responded_at',
+        'response_status', 'response_nonce', 'invited_at', 'reminded_at', 'responded_at',
         'reschedule_proposed_at', 'response_reason',
     ];
     protected $useTimestamps = true;
@@ -94,7 +94,7 @@ class InterviewModel extends Model
             'response_reason'        => null,
         ];
 
-        return $newLink ? $data + ['response_nonce' => \App\Libraries\InterviewLink::newNonce()] : $data;
+        return $newLink ? $data + ['response_nonce' => \App\Libraries\InterviewLink::newNonce(), 'reminded_at' => null] : $data;
     }
 
     /** Pastikan jadwal punya nonce (jadwal lama dibuat sebelum fitur jawaban) sebelum tautannya dipakai. */
@@ -181,11 +181,52 @@ class InterviewModel extends Model
         return $builder->findAll();
     }
 
-    /** Jadwal yang perlu diingatkan: masih terjadwal dan jatuh dalam N jam ke depan. */
+    /**
+     * Jadwal lain yang bertabrakan waktu, untuk pewawancara atau pelamar yang sama.
+     *
+     * @param int[] $userIds
+     *
+     * @return string[] kalimat siap tampil, kosong bila tidak ada bentrok.
+     */
+    public function clashes(int $applicationId, string $at, int $minutes, array $userIds, ?int $exceptId = null): array
+    {
+        $mulai   = date('Y-m-d H:i:s', strtotime($at));
+        $selesai = date('Y-m-d H:i:s', strtotime($at) + $minutes * 60);
+
+        $builder = $this->db->table('interviews i')
+            ->select('i.id, i.application_id, i.scheduled_at, i.duration_min, c.full_name, u.id AS user_id, u.name AS user_name')
+            ->join('applications a', 'a.id = i.application_id')
+            ->join('candidates c', 'c.id = a.candidate_id')
+            ->join('interview_participants p', 'p.interview_id = i.id', 'left')
+            ->join('users u', 'u.id = p.user_id', 'left')
+            ->where('i.deleted_at', null)
+            ->where('i.status', 'scheduled')
+            ->where('i.scheduled_at <', $selesai)
+            ->where('DATE_ADD(i.scheduled_at, INTERVAL i.duration_min MINUTE) >', $mulai);
+        if ($exceptId !== null) {
+            $builder->where('i.id !=', $exceptId);
+        }
+
+        $hasil = [];
+        foreach ($builder->get()->getResultArray() as $row) {
+            $jam = date('H:i', strtotime($row['scheduled_at'])) . '–' . date('H:i', strtotime($row['scheduled_at']) + $row['duration_min'] * 60);
+            if ((int) $row['application_id'] === $applicationId) {
+                $hasil[] = "pelamar ini sudah punya interview pukul {$jam}";
+            } elseif ($row['user_id'] !== null && in_array((int) $row['user_id'], $userIds, true)) {
+                $hasil[] = "{$row['user_name']} mewawancarai pelamar lain pukul {$jam}";
+            }
+        }
+
+        return array_values(array_unique($hasil));
+    }
+
+    /** Jadwal yang perlu diingatkan sekali: masih terjadwal, lamarannya masih berjalan, dan jatuh dalam N jam ke depan. */
     public function dueForReminder(int $hours): array
     {
         return $this->detailed()
             ->where('interviews.status', 'scheduled')
+            ->where('interviews.reminded_at', null)
+            ->where('applications.status', 'active')
             ->where('interviews.scheduled_at >=', date('Y-m-d H:i:s'))
             ->where('interviews.scheduled_at <=', date('Y-m-d H:i:s', strtotime("+{$hours} hours")))
             ->findAll();
